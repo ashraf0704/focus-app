@@ -3,7 +3,13 @@ import { motion } from 'motion/react';
 import { Eye, EyeOff, Sparkles, BookOpen, GraduationCap, Github, Apple, Grid } from 'lucide-react';
 
 interface WelcomeScreenProps {
-  onSignIn: (fullName: string, email: string, dailyGoal: number) => void;
+  onSignIn: (
+    fullName: string,
+    email: string,
+    dailyGoal: number,
+    password: string,
+    isSignUp: boolean,
+  ) => Promise<void> | void;
 }
 
 export default function WelcomeScreen({ onSignIn }: WelcomeScreenProps) {
@@ -16,18 +22,22 @@ export default function WelcomeScreen({ onSignIn }: WelcomeScreenProps) {
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleAuthSubmit = (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password || (isSignUp && !fullName)) {
       setErrorMsg('Please fill in all fields correctly.');
       return;
     }
     setErrorMsg('');
-    onSignIn(isSignUp ? fullName : 'Ashraf S.', email, dailyGoal);
+    try {
+      await onSignIn(isSignUp ? fullName : '', email, dailyGoal, password, isSignUp);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Authentication failed.');
+    }
   };
 
   const handleGoogleSignIn = () => {
-    onSignIn('Ashraf S.', 'ashrafsk0704@gmail.com', 25);
+    setErrorMsg('OAuth sign-in needs provider setup. Use email and password for now.');
   };
 
   return (
@@ -202,7 +212,7 @@ export default function WelcomeScreen({ onSignIn }: WelcomeScreenProps) {
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
-              onClick={() => onSignIn('Ashraf S.', 'ashrafsk0704@apple.com', 25)}
+              onClick={() => setErrorMsg('Apple sign-in needs OAuth setup. Use email and password for now.')}
               className="py-2.5 px-3 rounded-xl border border-brand-soft-border bg-white text-brand-dark hover:bg-brand-bg font-sans font-semibold text-xs shadow-xs flex items-center justify-center gap-1.5 transition-all duration-300 pointer-events-auto"
               id="apple-signin-button"
               title="Sign in with Apple"
@@ -213,7 +223,7 @@ export default function WelcomeScreen({ onSignIn }: WelcomeScreenProps) {
 
             <button
               type="button"
-              onClick={() => onSignIn('Ashraf S.', 'ashrafsk0704@github.com', 25)}
+              onClick={() => setErrorMsg('GitHub sign-in needs OAuth setup. Use email and password for now.')}
               className="py-2.5 px-3 rounded-xl border border-brand-soft-border bg-white text-brand-dark hover:bg-[#F3F4F6] font-sans font-semibold text-xs shadow-xs flex items-center justify-center gap-1.5 transition-all duration-300 pointer-events-auto"
               id="github-signin-button"
               title="Sign in with GitHub"
@@ -224,7 +234,7 @@ export default function WelcomeScreen({ onSignIn }: WelcomeScreenProps) {
 
             <button
               type="button"
-              onClick={() => onSignIn('Ashraf S.', 'ashrafsk0704@outlook.com', 25)}
+              onClick={() => setErrorMsg('Microsoft sign-in needs OAuth setup. Use email and password for now.')}
               className="py-2.5 px-3 rounded-xl border border-brand-soft-border bg-white text-brand-dark hover:bg-brand-bg font-sans font-semibold text-xs shadow-xs flex items-center justify-center gap-1.5 transition-all duration-300 pointer-events-auto"
               id="microsoft-signin-button"
               title="Sign in with Microsoft"

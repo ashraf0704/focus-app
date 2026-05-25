@@ -9,6 +9,11 @@ interface AIFocusMonitorProps {
   alarmMuted?: boolean;
   onAlarmMutedChange?: (muted: boolean) => void;
   onCameraStatusChange?: (status: FocusCameraStatus) => void;
+  onFocusEvent?: (event: {
+    eventType: 'eyes_closed' | 'rapid_blink' | 'sleep_detected';
+    durationMs: number;
+    earValue: number;
+  }) => void;
 }
 
 const LEFT_EYE_EAR_INDICES = [33, 160, 158, 133, 153, 144] as const;
@@ -34,6 +39,7 @@ export default function AIFocusMonitor({
   alarmMuted,
   onAlarmMutedChange,
   onCameraStatusChange,
+  onFocusEvent,
 }: AIFocusMonitorProps) {
   const [isCamActive, setIsCamActive] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<FocusCameraStatus>('idle');
@@ -62,6 +68,7 @@ export default function AIFocusMonitor({
   const rapidAlertCooldownRef = useRef(0);
   const beepIntervalRef = useRef<number | null>(null);
   const lastStatusRef = useRef<FocusCameraStatus>('idle');
+  const latestEarRef = useRef(0);
 
   const setStatus = useCallback((status: FocusCameraStatus) => {
     lastStatusRef.current = status;
@@ -164,9 +171,14 @@ export default function AIFocusMonitor({
     sleepAlertActiveRef.current = true;
     setAlertState('eyes_closed_3s');
     addLog('Sleep warning: eyes closed for 3 seconds.');
+    onFocusEvent?.({
+      eventType: 'sleep_detected',
+      durationMs: SLEEP_TRIGGER_MS,
+      earValue: latestEarRef.current,
+    });
     triggerAlarmSound();
     triggerSystemNotification('You closed your eyes! Wake up!');
-  }, [addLog, triggerSystemNotification]);
+  }, [addLog, onFocusEvent, triggerSystemNotification]);
 
   const handleRapidBlinkAlert = useCallback(() => {
     const now = Date.now();
@@ -175,6 +187,11 @@ export default function AIFocusMonitor({
     setIsBlinkingRapidly(true);
     setAlertState('rapid_blinking');
     addLog('Rapid blink alert: fatigue pattern detected.');
+    onFocusEvent?.({
+      eventType: 'rapid_blink',
+      durationMs: RAPID_BLINK_WINDOW_MS,
+      earValue: latestEarRef.current,
+    });
     triggerVibration();
     triggerAlarmSound();
     triggerSystemNotification('Rapid blinking detected. Take a short eye break.');
@@ -184,7 +201,7 @@ export default function AIFocusMonitor({
       setAlertState((current) => (current === 'rapid_blinking' ? 'none' : current));
       stopAlarmSound();
     }, 5000);
-  }, [addLog, triggerSystemNotification, triggerVibration]);
+  }, [addLog, onFocusEvent, triggerSystemNotification, triggerVibration]);
 
   const handleResults = useCallback((results: Results) => {
     const landmarks = results.multiFaceLandmarks?.[0];
@@ -203,6 +220,7 @@ export default function AIFocusMonitor({
     const averageEar = (leftEar + rightEar) / 2;
     const isClosed = averageEar < CLOSED_EAR_THRESHOLD;
 
+    latestEarRef.current = averageEar;
     setEarValue(averageEar);
     setEyeState(isClosed ? 'closed' : 'open');
     drawOverlay(results, averageEar, isClosed);

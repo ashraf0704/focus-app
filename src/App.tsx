@@ -10,6 +10,7 @@ import AIDoubtSolver from './components/AIDoubtSolver';
 import VaultHub from './components/VaultHub';
 import Settings from './components/Settings';
 import AIFocusMonitor, { FocusCameraStatus } from './components/AIFocusMonitor';
+import { useApi, AuthUser } from './hooks/useApi';
 
 import { Subject, Task, FlashcardDeck, Badge, UserProfile, StudySessionLog, Priority } from './types';
 import { INITIAL_SUBJECTS, INITIAL_TASKS, INITIAL_DECKS, INITIAL_BADGES } from './data';
@@ -21,6 +22,8 @@ import {
 } from 'lucide-react';
 
 export default function App() {
+  const api = useApi();
+
   // Global Profile auth gate
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
@@ -50,7 +53,54 @@ export default function App() {
   } | null>(null);
 
   // Welcome Auto-Sign-in helper trigger (using visual image settings defaults)
-  const handleSignIn = (fullName: string, email: string, dailyGoal: number) => {
+  const mapAuthUserToProfile = (user: AuthUser): UserProfile => ({
+    fullName: user.fullName,
+    email: user.email,
+    streak: user.streak,
+    totalFocusMinutes: 0,
+    sessionsCount: 0,
+    dailyGoalMinutes: user.dailyGoalMinutes,
+    buddyPoints: user.buddyPoints,
+  });
+
+  const handleSignIn = async (
+    fullName: string,
+    email: string,
+    dailyGoal: number,
+    password: string,
+    isSignUp: boolean,
+  ) => {
+    const result = isSignUp
+      ? await api.register({
+          fullName: fullName || email.split('@')[0],
+          email,
+          password,
+          dailyGoalMinutes: dailyGoal || 25,
+        })
+      : await api.login({ email, password });
+
+    setProfile(mapAuthUserToProfile(result.user));
+    setActiveTab('dashboard');
+  };
+
+  useEffect(() => {
+    if (profile) return;
+
+    let cancelled = false;
+    api.refresh().then((result) => {
+      if (!result || cancelled) return;
+      setProfile(mapAuthUserToProfile(result.user));
+      setActiveTab('dashboard');
+    }).catch(() => {
+      // No refresh cookie yet; keep the welcome screen.
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, profile]);
+
+  const handleDemoSignIn = (fullName: string, email: string, dailyGoal: number) => {
     setProfile({
       fullName: fullName || 'Ashraf S.',
       email: email || 'ashrafsk0704@gmail.com',
@@ -65,6 +115,9 @@ export default function App() {
 
   // Profile Log Out helper
   const handleLogOut = () => {
+    void api.logout().catch(() => {
+      // Local logout should still happen if the API is unavailable.
+    });
     setProfile(null);
   };
 
@@ -162,6 +215,15 @@ export default function App() {
     };
 
     setSessionLogs(prev => [newLog, ...prev]);
+    void api.createSession({
+      subjectId: activeSession.subjectId,
+      durationMinutes: loggedMinutes,
+      mode: activeSession.mode === 'custom' ? 'custom' : 'pomodoro',
+      completed,
+      endedAt: new Date().toISOString(),
+    }).catch((error) => {
+      console.warn('Failed to sync session with API:', error);
+    });
 
     // Update aggregated user statistics
     setProfile(prev => {
@@ -582,6 +644,15 @@ export default function App() {
           alarmMuted={alarmMuted}
           onAlarmMutedChange={setAlarmMuted}
           onCameraStatusChange={setFocusCameraStatus}
+          onFocusEvent={(event) => {
+            void api.createFocusEvent({
+              eventType: event.eventType,
+              durationMs: event.durationMs,
+              earValue: event.earValue,
+            }).catch((error) => {
+              console.warn('Failed to sync focus event with API:', error);
+            });
+          }}
         />
       </div>
     </div>

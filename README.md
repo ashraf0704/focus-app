@@ -20,3 +20,24 @@ View your app in AI Studio: https://ai.studio/apps/189b156b-5567-440c-b686-25f51
    `npm run dev`
 
 # focus-app
+
+## Production Backend
+
+The Express/PostgreSQL API lives in `server/`.
+
+1. Install server dependencies:
+   `npm install --prefix server`
+2. Create a PostgreSQL database and run:
+   `psql "$DATABASE_URL" -f server/src/db/schema.sql`
+3. Copy `server/.env.example` to `server/.env` and fill in strong secrets.
+4. Start the API:
+   `npm run dev:server`
+
+Frontend API calls use `VITE_API_URL`, for example:
+`VITE_API_URL=http://localhost:8080/api`
+
+Useful checks:
+- `npm run lint`
+- `npm run lint:server`
+- `npm run build`
+- `npm run build:server`
