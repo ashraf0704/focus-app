@@ -6,6 +6,7 @@ import { FaceMesh, NormalizedLandmark, NormalizedLandmarkList, Results } from '@
 export type FocusCameraStatus = 'idle' | 'prompt' | 'active' | 'error';
 
 interface AIFocusMonitorProps {
+  enabled?: boolean;
   alarmMuted?: boolean;
   onAlarmMutedChange?: (muted: boolean) => void;
   onCameraStatusChange?: (status: FocusCameraStatus) => void;
@@ -36,6 +37,7 @@ function computeEar(landmarks: NormalizedLandmarkList, indices: readonly number[
 }
 
 export default function AIFocusMonitor({
+  enabled = true,
   alarmMuted,
   onAlarmMutedChange,
   onCameraStatusChange,
@@ -69,6 +71,7 @@ export default function AIFocusMonitor({
   const beepIntervalRef = useRef<number | null>(null);
   const lastStatusRef = useRef<FocusCameraStatus>('idle');
   const latestEarRef = useRef(0);
+  const enabledRef = useRef(enabled);
 
   const setStatus = useCallback((status: FocusCameraStatus) => {
     lastStatusRef.current = status;
@@ -349,6 +352,10 @@ export default function AIFocusMonitor({
     addLog('Camera feed stopped.');
   }, [addLog, resetStates, setStatus]);
 
+  useEffect(() => {
+    enabledRef.current = enabled;
+  }, [enabled]);
+
   function triggerAlarmSound() {
     if (muteSound) return;
     try {
@@ -436,8 +443,10 @@ export default function AIFocusMonitor({
         }
 
         faceMeshRef.current = faceMesh;
-        addLog('FaceMesh model loaded. Auto-starting camera.');
-        await startCamera();
+        addLog(enabledRef.current ? 'FaceMesh model loaded. Starting focus camera.' : 'FaceMesh model loaded. Waiting for focus timer.');
+        if (enabledRef.current) {
+          await startCamera();
+        }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : 'MediaPipe model failed to load';
         setCamError(errMsg);
@@ -454,16 +463,26 @@ export default function AIFocusMonitor({
   }, [addLog, handleResults, setStatus, startCamera]);
 
   useEffect(() => {
+    if (!faceMeshRef.current) return;
+
+    if (enabled) {
+      void startCamera();
+    } else {
+      stopCamera();
+    }
+  }, [enabled, startCamera, stopCamera]);
+
+  useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        addLog('Background guard active: camera stream remains online.');
+        addLog(enabledRef.current ? 'Background guard active: camera stream remains online.' : 'Focus timer inactive: camera remains off.');
       } else {
-        addLog('Foreground active: scanning resumed.');
+        addLog(enabledRef.current ? 'Foreground active: scanning resumed.' : 'Foreground active: waiting for focus timer.');
       }
     };
 
     const handleWindowBlur = () => {
-      addLog('Background guard active.');
+      addLog(enabledRef.current ? 'Background guard active.' : 'Focus timer inactive: camera remains off.');
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -514,7 +533,7 @@ export default function AIFocusMonitor({
 
       {showPermissionBanner && !camError && (
         <div className="p-3 bg-[#FEFAE0] border border-[#D4A373]/30 text-brand-primary rounded-xl text-[11px] leading-relaxed">
-          Focus Buddy uses your front camera locally to watch for closed eyes and fatigue blinks. Browser permission is needed once to start the 24/7 guard.
+          Focus Buddy uses your front camera locally during focus timers to watch for closed eyes and fatigue blinks. Browser permission is needed once to start monitoring.
         </div>
       )}
 
@@ -549,7 +568,7 @@ export default function AIFocusMonitor({
             <div className="absolute inset-0 bg-slate-950/80 flex flex-col items-center justify-center text-center p-4 z-10">
               <VideoOff className="w-8 h-8 text-brand-muted/70" />
               <p className="text-[10px] text-brand-bg/80 font-medium max-w-xs mt-2">
-                Loading camera and FaceMesh model...
+                {enabled ? 'Loading camera and FaceMesh model...' : 'Start a focus timer to turn on camera monitoring.'}
               </p>
             </div>
           )}

@@ -7,7 +7,6 @@ import {
   Bookmark, Award, Search, Sparkles, FolderKanban, ListTodo, ClipboardList
 } from 'lucide-react';
 import { Subject, Task, Priority } from '../types';
-import SubscriptionHub from './SubscriptionHub';
 
 interface DashboardProps {
   subjects: Subject[];
@@ -608,10 +607,6 @@ export default function Dashboard({
         </div>
       </div>
 
-      {/* INDIAN SUBSCRIPTION HUB PORT */}
-      <div className="pt-6 border-t border-brand-outline">
-        <SubscriptionHub />
-      </div>
     </div>
   );
 }

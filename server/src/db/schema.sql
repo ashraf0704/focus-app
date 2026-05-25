@@ -44,3 +44,20 @@ CREATE TABLE IF NOT EXISTS badges (
   unlocked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (user_id, badge_key)
 );
+
+CREATE TABLE IF NOT EXISTS payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plan_id TEXT NOT NULL CHECK (plan_id IN ('pro', 'mentor')),
+  billing_cycle TEXT NOT NULL CHECK (billing_cycle IN ('monthly', 'yearly')),
+  provider TEXT NOT NULL DEFAULT 'razorpay',
+  provider_order_id TEXT NOT NULL UNIQUE,
+  provider_payment_id TEXT,
+  amount_in_paise INTEGER NOT NULL CHECK (amount_in_paise >= 0),
+  buddy_points_redeemed INTEGER NOT NULL DEFAULT 0 CHECK (buddy_points_redeemed >= 0),
+  status TEXT NOT NULL CHECK (status IN ('created', 'paid', 'failed', 'demo')) DEFAULT 'created',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  paid_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS payments_user_created_at_idx ON payments(user_id, created_at DESC);

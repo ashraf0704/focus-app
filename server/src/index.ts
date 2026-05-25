@@ -7,6 +7,7 @@ import sessionsRoutes from './routes/sessions.js';
 import focusRoutes from './routes/focus.js';
 import usersRoutes from './routes/users.js';
 import insightsRoutes from './routes/insights.js';
+import paymentsRoutes from './routes/payments.js';
 import { apiRateLimit } from './middleware/rateLimit.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -23,11 +24,11 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+      scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://checkout.razorpay.com'],
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com'],
       imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-      connectSrc: ["'self'", corsOrigin, 'https://cdn.jsdelivr.net'],
+      connectSrc: ["'self'", corsOrigin, 'https://cdn.jsdelivr.net', 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
       mediaSrc: ["'self'", 'blob:'],
       workerSrc: ["'self'", 'blob:'],
       frameAncestors: ["'none'"],
@@ -60,6 +61,7 @@ app.use('/api/users', requireAuth, usersRoutes);
 app.use('/api/sessions', requireAuth, sessionsRoutes);
 app.use('/api/focus', requireAuth, focusRoutes);
 app.use('/api/insights', requireAuth, insightsRoutes);
+app.use('/api/payments', requireAuth, paymentsRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({

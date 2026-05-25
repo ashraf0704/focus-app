@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080/api';
+const API_URL = import.meta.env.VITE_API_URL ?? '/api';
 
 let accessToken: string | null = null;
 
@@ -41,6 +41,27 @@ export interface FocusEventInput {
   eventType: 'eyes_closed' | 'rapid_blink' | 'sleep_detected';
   durationMs: number;
   earValue?: number | null;
+}
+
+export interface PaymentPlan {
+  id: 'pro' | 'mentor';
+  name: string;
+  description: string;
+  monthlyInPaise: number;
+  yearlyInPaise: number;
+  features: string[];
+  razorpayEnabled: boolean;
+}
+
+export interface PaymentOrder {
+  orderId: string;
+  amountInPaise: number;
+  currency: 'INR';
+  plan: PaymentPlan;
+  billingCycle: 'monthly' | 'yearly';
+  buddyPointsRedeemed: number;
+  razorpayKeyId: string | null;
+  demo: boolean;
 }
 
 export function setApiAccessToken(token: string | null) {
@@ -163,6 +184,30 @@ export function useApi() {
 
   const heatmapInsights = useCallback(() => request<Array<{ date: string; focusMinutes: number }>>('/insights/heatmap'), []);
 
+  const listPaymentPlans = useCallback(() => request<PaymentPlan[]>('/payments/plans'), []);
+
+  const createPaymentOrder = useCallback((payload: {
+    planId: 'pro' | 'mentor';
+    billingCycle: 'monthly' | 'yearly';
+    buddyPointsToRedeem: number;
+  }) => (
+    request<PaymentOrder>('/payments/create-order', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  ), []);
+
+  const verifyPayment = useCallback((payload: {
+    orderId: string;
+    paymentId: string;
+    signature: string;
+  }) => (
+    request('/payments/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  ), []);
+
   return useMemo(() => ({
     register,
     login,
@@ -175,17 +220,23 @@ export function useApi() {
     createFocusEvent,
     weeklyInsights,
     heatmapInsights,
+    listPaymentPlans,
+    createPaymentOrder,
+    verifyPayment,
   }), [
     createFocusEvent,
+    createPaymentOrder,
     createSession,
     getMe,
     heatmapInsights,
+    listPaymentPlans,
     listSessions,
     login,
     logout,
     refresh,
     register,
     updateMe,
+    verifyPayment,
     weeklyInsights,
   ]);
 }

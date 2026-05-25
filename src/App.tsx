@@ -276,7 +276,7 @@ export default function App() {
   }
 
   const activeSubject = subjects.find(s => s.id === selectedSubjectId) || subjects[0];
-  const cameraStatusLabel = focusCameraStatus === 'active' ? 'Camera active' : focusCameraStatus === 'error' ? 'Camera error' : 'Camera starting';
+  const cameraStatusLabel = focusCameraStatus === 'active' ? 'Camera active' : focusCameraStatus === 'error' ? 'Camera error' : focusCameraStatus === 'prompt' ? 'Camera permission needed' : 'Camera off';
   const cameraStatusDotClass = focusCameraStatus === 'active' ? 'bg-emerald-400' : focusCameraStatus === 'error' ? 'bg-rose-500' : 'bg-amber-400';
 
   return (
@@ -641,6 +641,7 @@ export default function App() {
 
       <div className="fixed right-4 bottom-20 md:bottom-5 w-[calc(100vw-2rem)] max-w-[360px] z-40">
         <AIFocusMonitor
+          enabled={activeSession !== null}
           alarmMuted={alarmMuted}
           onAlarmMutedChange={setAlarmMuted}
           onCameraStatusChange={setFocusCameraStatus}

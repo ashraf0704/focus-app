@@ -1,119 +1,188 @@
-import React, { useState } from 'react';
-import { Check, Sparkles, ShieldCheck, Award, Zap, Coins } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Award, Check, Coins, CreditCard, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { useApi } from '../hooks/useApi';
+import type { PaymentPlan } from '../hooks/useApi';
 
 interface SubscriptionHubProps {
   buddyPoints?: number;
   onRedeemBuddyPoints?: (amount: number) => void;
 }
 
+type BillingCycle = 'monthly' | 'yearly';
+type RazorpayResponse = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+  }
+}
+
+const fallbackPlans: PaymentPlan[] = [
+  {
+    id: 'pro',
+    name: 'Focus Pro',
+    description: 'For students who want stronger focus tools and study tracking.',
+    monthlyInPaise: 19900,
+    yearlyInPaise: 159900,
+    razorpayEnabled: false,
+    features: [
+      'KameraShield monitoring during focus timers',
+      'Unlimited flashcards and college vault folders',
+      'Weekly focus insights and heatmap history',
+      'Expanded AI doubt solver workflow',
+    ],
+  },
+  {
+    id: 'mentor',
+    name: 'Focus Mentor',
+    description: 'For power users who want deeper analytics and future collaboration tools.',
+    monthlyInPaise: 39900,
+    yearlyInPaise: 299900,
+    razorpayEnabled: false,
+    features: [
+      'Everything in Focus Pro',
+      'Priority AI study summaries',
+      'Exportable study reports',
+      'Reserved access for future study rooms',
+    ],
+  },
+];
+
+function formatRupees(amountInPaise: number) {
+  return `Rs ${Math.round(amountInPaise / 100).toLocaleString('en-IN')}`;
+}
+
+function loadRazorpayCheckout() {
+  if (window.Razorpay) return Promise.resolve(true);
+
+  return new Promise<boolean>((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function SubscriptionHub({
   buddyPoints = 250,
   onRedeemBuddyPoints,
 }: SubscriptionHubProps) {
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
-  const [subscribed, setSubscribed] = useState<boolean>(false);
-  const [applyPoints, setApplyPoints] = useState<boolean>(true);
+  const api = useApi();
+  const [plans, setPlans] = useState<PaymentPlan[]>(fallbackPlans);
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
+  const [applyPoints, setApplyPoints] = useState(true);
+  const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
+  const [activePlanName, setActivePlanName] = useState<string | null>(null);
   const [lastPaymentInfo, setLastPaymentInfo] = useState<{
     planName: string;
     pointsDeducted: number;
-    amountPaid: number;
+    amountPaidInPaise: number;
+    mode: 'demo' | 'live';
   } | null>(null);
+  const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
 
-  const plans = [
-    {
-      id: 'free',
-      name: 'Novice Ashram Pass',
-      badge: 'Free Tier',
-      status: 'Current Level',
-      priceMonthly: 0,
-      priceYearly: 0,
-      color: 'border-brand-outline bg-white',
-      accent: 'text-brand-muted',
-      buttonText: 'Active',
-      features: [
-        '💬 Basic Single-Agent Doubt Solver (10 queries/day)',
-        'Standard Custom Pomodoro Clocks',
-        'Ambient Rain & White Noise audio',
-        'Course Milestone lists (1 course folder)',
-        'Basic local studies statistics'
-      ]
-    },
-    {
-      id: 'pro',
-      name: 'Deep Ashram Scholar',
-      badge: 'Most Popular',
-      status: 'Select Tier',
-      priceMonthly: 199,
-      priceYearly: 1599, // save substantial rupees
-      color: 'border-brand-vibrant bg-[#FEFAE0]/10 ring-2 ring-brand-vibrant bg-white',
-      accent: 'text-brand-vibrant',
-      buttonText: 'Upgrade securely with points/UPI',
-      features: [
-        '🚀 Unlimited ChatGPT-4o & Gemini Advanced solvers',
-        '⚡ Hyper-fast instant AI-generated revision sheets',
-        '🔑 KameraShield Webcam Eye Monitor (Alerts)',
-        'Unlimited interactive Course Folders',
-        'Infinite revision flashcard decks',
-        'Procedural sound & cafe ambient loops'
-      ]
-    },
-    {
-      id: 'guru',
-      name: 'Premium Rishi Mentor',
-      badge: 'Ultimate Power',
-      status: 'Select Tier',
-      priceMonthly: 399,
-      priceYearly: 2999,
-      color: 'border-brand-outline bg-white',
-      accent: 'text-brand-primary',
-      buttonText: 'Acquire Guru clearance',
-      features: [
-        '🌐 Ultimate Quad-AI suite (ChatGPT, Gemini, Claude, Perplexity)',
-        '🔍 Grounded Perplexity web research & sources citations',
-        '📊 Deep AI-powered behavioral analytics reviews',
-        'All features of Deep Ashram Scholar',
-        'Exclusive traditional Raga sound loops (Sitar, Flute)',
-        'Sub-second latency multiplayer study focus rooms',
-        'Direct offline CSV summaries export'
-      ]
-    }
-  ];
-
-  const handleCheckout = (planId: string) => {
-    if (planId === 'free') return;
-    const plan = plans.find(p => p.id === planId);
-    if (!plan) return;
-
-    const originalPrice = billingCycle === 'monthly' ? plan.priceMonthly : plan.priceYearly;
-    
-    let discount = 0;
-    let pointsSpent = 0;
-
-    if (applyPoints) {
-      // 1 Buddy Point = ₹1 discount
-      pointsSpent = Math.min(originalPrice, buddyPoints);
-      discount = pointsSpent;
-    }
-
-    const finalAmount = Math.max(0, originalPrice - discount);
-
-    if (onRedeemBuddyPoints && pointsSpent > 0) {
-      onRedeemBuddyPoints(pointsSpent);
-    }
-
-    setLastPaymentInfo({
-      planName: plan.name,
-      pointsDeducted: pointsSpent,
-      amountPaid: finalAmount,
+  useEffect(() => {
+    let cancelled = false;
+    api.listPaymentPlans().then((serverPlans) => {
+      if (!cancelled) {
+        setPlans(serverPlans);
+      }
+    }).catch(() => {
+      if (!cancelled) {
+        setPaymentMessage('Payment API is unavailable or you are using demo sign-in. Checkout will run in local demo mode.');
+      }
     });
-    setSubscribed(true);
 
-    setTimeout(() => {
-      alert(`🎉 Congratulations! You have successfully upgraded to "${plan.name}" via modern checkout!
-      Deducted Buddy Points: ${pointsSpent} Pts
-      UPI/Razorpay invoice: ₹${finalAmount}
-      Advanced KameraShield active eye monitoring is fully unlocked!`);
-    }, 120);
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  const razorpayEnabled = useMemo(() => plans.some((plan) => plan.razorpayEnabled), [plans]);
+
+  const activatePlan = (
+    planName: string,
+    pointsDeducted: number,
+    amountPaidInPaise: number,
+    mode: 'demo' | 'live',
+  ) => {
+    if (pointsDeducted > 0) {
+      onRedeemBuddyPoints?.(pointsDeducted);
+    }
+
+    setActivePlanName(planName);
+    setLastPaymentInfo({
+      planName,
+      pointsDeducted,
+      amountPaidInPaise,
+      mode,
+    });
+  };
+
+  const handleCheckout = async (plan: PaymentPlan) => {
+    setProcessingPlanId(plan.id);
+    setPaymentMessage(null);
+
+    const priceInPaise = billingCycle === 'monthly' ? plan.monthlyInPaise : plan.yearlyInPaise;
+    const pointsToRedeem = applyPoints ? Math.min(Math.round(priceInPaise / 100), buddyPoints) : 0;
+
+    try {
+      const order = await api.createPaymentOrder({
+        planId: plan.id,
+        billingCycle,
+        buddyPointsToRedeem: pointsToRedeem,
+      });
+
+      if (order.demo || !order.razorpayKeyId) {
+        activatePlan(plan.name, order.buddyPointsRedeemed, order.amountInPaise, 'demo');
+        setPaymentMessage('Demo checkout completed. Add Razorpay keys on the server to collect live UPI/card payments.');
+        return;
+      }
+
+      const loaded = await loadRazorpayCheckout();
+      if (!loaded || !window.Razorpay) {
+        throw new Error('Razorpay checkout could not be loaded.');
+      }
+
+      const checkout = new window.Razorpay({
+        key: order.razorpayKeyId,
+        amount: order.amountInPaise,
+        currency: order.currency,
+        name: 'Focus Buddy',
+        description: `${order.plan.name} - ${billingCycle}`,
+        order_id: order.orderId,
+        handler: async (response: RazorpayResponse) => {
+          await api.verifyPayment({
+            orderId: response.razorpay_order_id,
+            paymentId: response.razorpay_payment_id,
+            signature: response.razorpay_signature,
+          });
+          activatePlan(plan.name, order.buddyPointsRedeemed, order.amountInPaise, 'live');
+          setPaymentMessage('Payment verified successfully. Your plan is active.');
+        },
+        modal: {
+          ondismiss: () => {
+            setPaymentMessage('Checkout was closed before payment was completed.');
+          },
+        },
+        theme: {
+          color: '#5A5A40',
+        },
+      });
+
+      checkout.open();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Payment failed.';
+      setPaymentMessage(`${message} You can still preview the upgrade flow in demo mode.`);
+      activatePlan(plan.name, pointsToRedeem, Math.max(0, priceInPaise - pointsToRedeem * 100), 'demo');
+    } finally {
+      setProcessingPlanId(null);
+    }
   };
 
   return (
@@ -121,16 +190,20 @@ export default function SubscriptionHub({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-brand-outline pb-5">
         <div>
           <div className="flex items-center gap-1.5 text-brand-vibrant font-extrabold text-xs tracking-wider uppercase mb-1">
-            <Zap size={14} className="fill-current animate-pulse" />
-            Premium Focus buddy Access Tiers
+            <Zap size={14} className="fill-current" />
+            Premium Focus Buddy Access
           </div>
-          <h3 className="font-sans font-black text-lg text-brand-dark">Premium Scholar Upgrade Suites</h3>
-          <p className="text-xs text-brand-muted mt-0.5">Secure local Razorpay API gateways initialized. Local Indian pricing with UPI options available.</p>
+          <h3 className="font-sans font-black text-lg text-brand-dark">Upgrade Plans</h3>
+          <p className="text-xs text-brand-muted mt-0.5">
+            {razorpayEnabled
+              ? 'Razorpay checkout is configured for UPI, cards, and net banking.'
+              : 'Live payments are not configured yet. This environment uses demo checkout.'}
+          </p>
         </div>
 
-        {/* Billing cycle toggles */}
         <div className="flex items-center p-1 bg-brand-bg border border-brand-outline rounded-xl self-start">
           <button
+            type="button"
             onClick={() => setBillingCycle('monthly')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
               billingCycle === 'monthly'
@@ -138,9 +211,10 @@ export default function SubscriptionHub({
                 : 'text-brand-muted hover:text-brand-dark'
             }`}
           >
-            Monthly Tiers
+            Monthly
           </button>
           <button
+            type="button"
             onClick={() => setBillingCycle('yearly')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
               billingCycle === 'yearly'
@@ -148,20 +222,19 @@ export default function SubscriptionHub({
                 : 'text-brand-muted hover:text-brand-dark'
             }`}
           >
-            Yearly Plan (Save ~37%)
+            Yearly
           </button>
         </div>
       </div>
 
-      {/* Buddy Points Reward & Payment Toggle Bar */}
-      <div className="p-4 bg-brand-vibrant/5 border border-brand-vibrant/20 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 select-none animate-fade-in">
+      <div className="p-4 bg-brand-vibrant/5 border border-brand-vibrant/20 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 select-none">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-brand-vibrant/20 flex items-center justify-center text-brand-vibrant">
-            <Coins size={20} className="animate-bounce" style={{ animationDuration: '3s' }} />
+            <Coins size={20} />
           </div>
           <div>
-            <span className="text-xs font-extrabold text-[#7C5A38] block">Your Buddy Points: {buddyPoints} Pts</span>
-            <span className="text-[11px] text-brand-muted block">Redeem points for massive rupee discounts! (1 Pt = ₹1)</span>
+            <span className="text-xs font-extrabold text-[#7C5A38] block">Buddy Points: {buddyPoints} Pts</span>
+            <span className="text-[11px] text-brand-muted block">Redeem points for discounts. 1 point = Rs 1.</span>
           </div>
         </div>
 
@@ -169,102 +242,102 @@ export default function SubscriptionHub({
           <input
             type="checkbox"
             checked={applyPoints}
-            onChange={(e) => setApplyPoints(e.target.checked)}
+            onChange={(event) => setApplyPoints(event.target.checked)}
             className="w-4 h-4 rounded text-brand-primary focus:ring-brand-primary border-brand-outline accent-brand-vibrant cursor-pointer"
           />
-          <span className="text-xs font-bold text-brand-dark">Apply point discounts</span>
+          <span className="text-xs font-bold text-brand-dark">Apply point discount</span>
         </label>
       </div>
 
-      {subscribed ? (
+      {paymentMessage && (
+        <div className="p-3 bg-[#FEFAE0] border border-[#D4A373]/30 text-brand-primary rounded-xl text-[11px] leading-relaxed">
+          {paymentMessage}
+        </div>
+      )}
+
+      {activePlanName && lastPaymentInfo ? (
         <div className="p-8 bg-[#CCD5AE]/20 border border-brand-primary/20 rounded-2xl text-center space-y-4">
           <div className="w-16 h-16 bg-[#CCD5AE]/40 rounded-full flex items-center justify-center text-brand-primary mx-auto">
-            <Award size={32} className="animate-spin" style={{ animationDuration: '6s' }} />
+            <Award size={32} />
           </div>
-          <h4 className="font-sans font-black text-brand-dark text-lg uppercase">{lastPaymentInfo?.planName || 'PRO'} ACTIVATED!</h4>
+          <h4 className="font-sans font-black text-brand-dark text-lg uppercase">{activePlanName} Active</h4>
           <p className="text-xs text-brand-muted max-w-md mx-auto">
-            Enjoy full advanced Kamerashield webcam tracking, custom breathing exercises, and zero advertisements.
+            {lastPaymentInfo.mode === 'live'
+              ? 'Your payment was verified by Razorpay.'
+              : 'This is a local demo activation. Configure Razorpay keys for live payments.'}
           </p>
           <div className="p-3 bg-white/80 border border-brand-outline max-w-sm mx-auto rounded-xl text-left text-xs space-y-1">
             <div className="flex justify-between">
               <span className="text-brand-muted font-bold">Points Redeemed:</span>
-              <span className="font-extrabold text-brand-vibrant">-{lastPaymentInfo?.pointsDeducted} Pts</span>
+              <span className="font-extrabold text-brand-vibrant">-{lastPaymentInfo.pointsDeducted} Pts</span>
             </div>
             <div className="flex justify-between border-t border-brand-outline/65 pt-1 mt-1 font-bold">
-              <span className="text-brand-dark">Net Amount Paid:</span>
-              <span className="text-brand-primary">₹{lastPaymentInfo?.amountPaid}</span>
+              <span className="text-brand-dark">Amount:</span>
+              <span className="text-brand-primary">{formatRupees(lastPaymentInfo.amountPaidInPaise)}</span>
             </div>
           </div>
           <button
-            onClick={() => setSubscribed(false)}
+            type="button"
+            onClick={() => setActivePlanName(null)}
             className="px-5 py-2.5 bg-brand-primary text-white text-xs font-bold rounded-xl hover:opacity-95 transition cursor-pointer"
           >
-            Manage Billing Options
+            Manage Plans
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {plans.map((plan) => {
-            const isPro = plan.id === 'pro';
-            const price = billingCycle === 'monthly' ? plan.priceMonthly : plan.priceYearly;
-            
-            // Calculate discount
-            const discount = applyPoints ? Math.min(price, buddyPoints) : 0;
-            const discountedPrice = Math.max(0, price - discount);
+            const priceInPaise = billingCycle === 'monthly' ? plan.monthlyInPaise : plan.yearlyInPaise;
+            const discountInRupees = applyPoints ? Math.min(Math.round(priceInPaise / 100), buddyPoints) : 0;
+            const discountedPriceInPaise = Math.max(0, priceInPaise - discountInRupees * 100);
+            const isProcessing = processingPlanId === plan.id;
 
             return (
               <div
                 key={plan.id}
-                className={`p-5 rounded-3xl border flex flex-col justify-between space-y-5 transition-all duration-300 relative ${plan.color}`}
+                className={`p-5 rounded-3xl border flex flex-col justify-between space-y-5 transition-all duration-300 relative ${
+                  plan.id === 'pro'
+                    ? 'border-brand-vibrant bg-[#FEFAE0]/10 ring-2 ring-brand-vibrant'
+                    : 'border-brand-outline bg-white'
+                }`}
               >
-                {/* Special popular flag */}
-                {isPro && (
+                {plan.id === 'pro' && (
                   <span className="absolute -top-3 left-1/2 transform -translate-x-1/2 bg-brand-vibrant text-white text-[9px] font-black uppercase tracking-widest px-3 py-1 rounded-full shadow-sm">
-                    {plan.badge}
+                    Best Fit
                   </span>
                 )}
 
                 <div className="space-y-4">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h4 className="font-sans font-black text-brand-dark text-sm tracking-tight">{plan.name}</h4>
-                      <span className="text-[10px] text-brand-muted font-bold font-sans">{plan.badge}</span>
-                    </div>
+                  <div>
+                    <h4 className="font-sans font-black text-brand-dark text-sm tracking-tight">{plan.name}</h4>
+                    <p className="text-[10px] text-brand-muted font-sans mt-1 leading-relaxed">{plan.description}</p>
                   </div>
 
-                  {/* INR Price indicator with dynamic points checkout discount representation */}
                   <div className="space-y-1">
-                    {discount > 0 && price > 0 ? (
+                    {discountInRupees > 0 ? (
                       <div className="space-y-0.5">
                         <div className="flex items-baseline gap-1.5">
-                          <span className="text-brand-muted text-xs line-through">₹{price}</span>
-                          <span className="text-3xl font-black text-brand-vibrant">₹{discountedPrice}</span>
+                          <span className="text-brand-muted text-xs line-through">{formatRupees(priceInPaise)}</span>
+                          <span className="text-3xl font-black text-brand-vibrant">{formatRupees(discountedPriceInPaise)}</span>
                           <span className="text-xs text-brand-muted">/{billingCycle === 'monthly' ? 'mo' : 'yr'}</span>
                         </div>
                         <span className="text-[10px] font-bold text-[#7C5A38] block">
-                          🪙 Saved ₹{discount} using {discount} points!
+                          Saved Rs {discountInRupees} using {discountInRupees} points
                         </span>
                       </div>
                     ) : (
                       <div className="flex items-baseline gap-1">
-                        <span className="text-3xl font-black text-brand-dark">₹{price}</span>
+                        <span className="text-3xl font-black text-brand-dark">{formatRupees(priceInPaise)}</span>
                         <span className="text-xs text-brand-muted">/{billingCycle === 'monthly' ? 'mo' : 'yr'}</span>
                       </div>
                     )}
                   </div>
 
-                  {billingCycle === 'yearly' && plan.priceYearly > 0 && discount === 0 && (
-                    <span className="text-[10px] text-brand-vibrant font-bold block bg-[#FEFAE0] border border-brand-outline px-2 py-0.5 rounded-md w-max">
-                      Billed ₹{price} annually
-                    </span>
-                  )}
-
-                  {/* Features list */}
                   <ul className="space-y-2 border-t border-brand-outline pt-4">
-                    {plan.features.map((feat, idx) => (
-                      <li key={idx} className="flex gap-2 text-xs text-brand-dark leading-relaxed">
+                    {plan.features.map((feature) => (
+                      <li key={feature} className="flex gap-2 text-xs text-brand-dark leading-relaxed">
                         <Check size={13} className="text-brand-primary shrink-0 mt-0.5" />
-                        <span>{feat}</span>
+                        <span>{feature}</span>
                       </li>
                     ))}
                   </ul>
@@ -272,17 +345,25 @@ export default function SubscriptionHub({
 
                 <button
                   type="button"
-                  disabled={plan.id === 'free'}
-                  onClick={() => handleCheckout(plan.id)}
-                  className={`w-full py-3 rounded-xl font-sans font-bold text-xs shadow-xs transition-all duration-200 pointer-events-auto active:scale-[0.98] cursor-pointer ${
-                    plan.id === 'free'
-                      ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-                      : isPro
-                        ? 'bg-brand-vibrant text-white hover:opacity-95'
-                        : 'bg-brand-primary text-white hover:opacity-95'
-                  }`}
+                  disabled={isProcessing}
+                  onClick={() => void handleCheckout(plan)}
+                  className={`w-full py-3 rounded-xl font-sans font-bold text-xs shadow-xs transition-all duration-200 pointer-events-auto active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 ${
+                    plan.id === 'pro'
+                      ? 'bg-brand-vibrant text-white hover:opacity-95'
+                      : 'bg-brand-primary text-white hover:opacity-95'
+                  } disabled:opacity-60 disabled:cursor-wait`}
                 >
-                  {plan.id === 'free' ? 'Default Level' : plan.buttonText}
+                  {isProcessing ? (
+                    <>
+                      <Sparkles size={13} className="animate-spin" />
+                      Preparing Checkout
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard size={13} />
+                      {razorpayEnabled ? 'Pay with Razorpay' : 'Run Demo Checkout'}
+                    </>
+                  )}
                 </button>
               </div>
             );
@@ -290,14 +371,13 @@ export default function SubscriptionHub({
         </div>
       )}
 
-      {/* UPI Indian checkout reassurance */}
       <div className="p-4 bg-brand-bg/50 border border-brand-outline rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
         <div className="flex items-center gap-2">
           <ShieldCheck size={18} className="text-brand-primary" />
-          <span className="font-bold text-brand-dark">NPCI UPI Verified Gateways Only</span>
+          <span className="font-bold text-brand-dark">Payment path: Razorpay Orders API + verified signature</span>
         </div>
         <p className="text-[11px] text-brand-muted leading-tight text-center sm:text-right max-w-sm">
-          Supports Google Pay, PhonePe, Paytm, RuPay Debit cards, and net banking with top Indian banks (SBI, HDFC, ICICI).
+          Configure RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the API server before collecting real payments.
         </p>
       </div>
     </div>

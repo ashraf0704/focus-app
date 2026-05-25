@@ -9,6 +9,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().url().optional(),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  RAZORPAY_KEY_ID: z.string().min(1).optional(),
+  RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
 });
 
 export const env = envSchema.parse({
@@ -19,6 +21,8 @@ export const env = envSchema.parse({
   CORS_ORIGIN: process.env.CORS_ORIGIN,
   PORT: process.env.PORT,
   NODE_ENV: process.env.NODE_ENV,
+  RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
+  RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
 });
 
 export const corsOrigin = env.CORS_ORIGIN ?? env.APP_URL;
