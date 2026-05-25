@@ -33,6 +33,9 @@ The Express/PostgreSQL API lives in `server/`.
 4. Start the API:
    `npm run dev:server`
 
+For a quick local smoke test without PostgreSQL installed, start the server with:
+`DATABASE_URL=memory`
+
 Frontend API calls use `VITE_API_URL`, for example:
 `VITE_API_URL=http://localhost:8080/api`
 
